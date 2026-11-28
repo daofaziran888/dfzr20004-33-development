@@ -36,3 +36,15 @@ def route_safety(route_id: int):
 def manifest_delivery_check(manifest_id: int):
     """运单装卸核验：运单→航次→卸货交接。"""
     return pipeline.manifest_delivery_check(manifest_id)
+
+
+@router.get("/outbound/{outbound_id}/handover-chain")
+def outbound_handover_chain(outbound_id: int):
+    """停用船舶补给处置链：原船→保留单→出库单→实际记账船。"""
+    return pipeline.fuel_handover_chain(outbound_id)
+
+
+@router.get("/fuel/pending")
+def deactivated_fuel_workbench():
+    """停用船舶补给待核：按船汇总未出库、到岸待签和待交接。"""
+    return pipeline.deactivated_fuel_workbench()

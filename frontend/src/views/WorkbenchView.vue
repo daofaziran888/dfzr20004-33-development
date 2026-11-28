@@ -131,7 +131,9 @@ const refFieldMap: Record<string, string[]> = {
   lock_booking: ['voyage_id'],
   cargo_manifest: ['voyage_id'],
   load_plan: ['voyage_id', 'cargo_manifest_id'],
-  fuel_supply: ['vessel_id', 'voyage_id'],
+  fuel_supply: ['vessel_id', 'voyage_id', '保留单号'],
+  fuel_reservation: ['vessel_id', 'receiving_vessel_id', 'voyage_id'],
+  fuel_outbound: ['vessel_id', 'receiving_vessel_id', 'reservation_id'],
   port_berth: ['vessel_id', 'voyage_id'],
   water_gauge: ['route_id'],
   weather_alert: ['route_id'],
@@ -146,19 +148,21 @@ const refFieldMap: Record<string, string[]> = {
 const refFields = computed(() => refFieldMap[meta.key] ?? [])
 
 // Pipeline 面板
-const pipelineLabels: Record<string, { label: string; path: string }> = {
-  voyage: { label: '航次全程跟踪', path: '/api/pipeline/voyage/' },
-  vessel: { label: '船舶运营全景', path: '/api/pipeline/vessel/' },
-  cargo_damage: { label: '货损追溯链', path: '/api/pipeline/damage/' },
-  route: { label: '航线安全状态', path: '/api/pipeline/route/' },
-  cargo_manifest: { label: '运单装卸核验', path: '/api/pipeline/manifest/' },
+const pipelineLabels: Record<string, { label: string; path: string; suffix: string }> = {
+  voyage: { label: '航次全程跟踪', path: '/api/pipeline/voyage/', suffix: 'full-track' },
+  vessel: { label: '船舶运营全景', path: '/api/pipeline/vessel/', suffix: 'panorama' },
+  cargo_damage: { label: '货损追溯链', path: '/api/pipeline/damage/', suffix: 'trace' },
+  route: { label: '航线安全状态', path: '/api/pipeline/route/', suffix: 'safety' },
+  cargo_manifest: { label: '运单装卸核验', path: '/api/pipeline/manifest/', suffix: 'delivery-check' },
 }
+const showPipeline = ref(false)
+const pipelineData = ref<unknown>(null)
 
 async function loadPipeline(row: EntryRow) {
   const info = pipelineLabels[meta.key]
   if (!info) return
   try {
-    pipelineData.value = await fetchJson(`${info.path}${row.id}/full-track`)
+    pipelineData.value = await fetchJson(`${info.path}${row.id}/${info.suffix}`)
     showPipeline.value = true
   } catch {
     pipelineData.value = null

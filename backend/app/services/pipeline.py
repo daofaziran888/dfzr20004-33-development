@@ -115,6 +115,12 @@ def voyage_full_track(voyage_id: int) -> dict[str, Any]:
 
 # ── 船舶运营全景 ─────────────────────────────────────────────────────
 
+def _vessel_deactivated(vessel: dict[str, Any]) -> bool:
+    from app.services.fuel_ops import DEACTIVATED_VESSEL_STATUSES
+
+    return str(vessel.get("status", "")) in DEACTIVATED_VESSEL_STATUSES
+
+
 def vessel_operation_panorama(vessel_id: int) -> dict[str, Any]:
     """某艘船的所有关联业务：船员、航次、维保、加油、规费。"""
     vessel = _find_one("vessel", vessel_id)
@@ -125,6 +131,8 @@ def vessel_operation_panorama(vessel_id: int) -> dict[str, Any]:
     voyages = _rows_by_field("voyage", "vessel_id", vessel_id)
     maintenances = _rows_by_field("maintenance", "vessel_id", vessel_id)
     fuel_supplies = _rows_by_field("fuel_supply", "vessel_id", vessel_id)
+    fuel_reservations = _rows_by_field("fuel_reservation", "vessel_id", vessel_id)
+    fuel_outbounds = _rows_by_field("fuel_outbound", "vessel_id", vessel_id)
     toll_fees = _rows_by_field("toll_fee", "vessel_id", vessel_id)
     port_berths = _rows_by_field("port_berth", "vessel_id", vessel_id)
 
@@ -137,6 +145,17 @@ def vessel_operation_panorama(vessel_id: int) -> dict[str, Any]:
         "voyages": [{"id": v.get("id"), "no": v.get("航次编号"), "status": v.get("status")} for v in voyages],
         "maintenance": [{"id": m.get("id"), "item": m.get("维保项目"), "due": m.get("下次到期")} for m in maintenances],
         "fuel_supplies": [{"id": f.get("id"), "grade": f.get("油品标号"), "port": f.get("补给港口")} for f in fuel_supplies],
+        "fuel_reservations": [
+            {"id": r.get("id"), "no": r.get("保留单号"), "status": r.get("status"),
+             "grade": r.get("油品标号"), "outbound_status": r.get("出库状态")}
+            for r in fuel_reservations
+        ],
+        "fuel_outbounds": [
+            {"id": o.get("id"), "no": o.get("出库单号"), "status": o.get("status"),
+             "grade": o.get("油品标号"), "batch": o.get("运输批次")}
+            for o in fuel_outbounds
+        ],
+        "supply_eligible": not _vessel_deactivated(vessel),
         "toll_fees": [{"id": t.get("id"), "type": t.get("费用类型"), "amount": t.get("应缴金额")} for t in toll_fees],
         "port_berths": [{"id": p.get("id"), "berth_no": p.get("泊位编号")} for p in port_berths],
     }
@@ -233,3 +252,45 @@ def manifest_delivery_check(manifest_id: int) -> dict[str, Any]:
         "load_plans": load_plans,
         "discharges": discharges,
     }
+
+# ── 停用船舶补给处置链 ───────────────────────────────────────────────
+
+def fuel_handover_chain(outbound_id: int) -> dict[str, Any]:
+    """停用船舶的补给处置链：船舶→保留单→出库单→到岸签收/实际记账。"""
+    from app.services import fuel_ops
+
+    trace = fuel_ops.outbound_trace(outbound_id)
+    if not trace.get("found"):
+        return {"found": False, "outbound_id": outbound_id, "chain": []}
+
+    original = _find_one("vessel", trace.get("original_vessel_id"))
+    assigned = _find_one("vessel", trace.get("assigned_vessel_id"))
+    reservation = trace.get("reservation")
+    chain = [
+        {"step": "原登记船舶", "module": "vessel", "data": original},
+        {"step": "补给保留单", "module": "fuel_reservation", "data": reservation},
+        {"step": "燃油出库单", "module": "fuel_outbound", "data": trace},
+        {"step": "实际记账船舶", "module": "vessel", "data": assigned},
+    ]
+    return {
+        "found": True,
+        "outbound_id": outbound_id,
+        "outbound_no": trace.get("outbound_no"),
+        "original_vessel_id": trace.get("original_vessel_id"),
+        "assigned_vessel_id": trace.get("assigned_vessel_id"),
+        "assigned_vessel_name": trace.get("assigned_vessel_name"),
+        "grade": trace.get("grade"),
+        "quantity": trace.get("outbound_quantity"),
+        "batch": trace.get("batch"),
+        "chain": chain,
+    }
+
+
+def deactivated_fuel_workbench() -> dict[str, Any]:
+    """停用船舶补给待核的跨模块视图（船舶资格 + 未出库 + 到岸待签）。"""
+    from app.services import fuel_ops
+
+    workbench = fuel_ops.supply_pending_workbench()
+    for card in workbench["deactivated_vessels"]:
+        card["eligibility"] = fuel_ops.vessel_supply_eligibility(card["vessel_id"])
+    return workbench

@@ -58,6 +58,8 @@ npm run dev
 | 货物运单 | `cargo_manifest` | 运单 | 货物品名、托运重量、装货港 |
 | 配载方案 | `load_plan` | 配载计划 | 装载顺序、舱位分配、稳性校验 |
 | 燃油补给 | `fuel_supply` | 加油记录 | 油品标号、加油数量、补给港口 |
+| 补给保留单 | `fuel_reservation` | 保留单 | 保留单号、油品、预约数量、预约时段、出库状态 |
+| 燃油出库 | `fuel_outbound` | 出库单 | 出库单号、油品、出库量、运输批次、实际核给 |
 | 港口泊位 | `port_berth` | 泊位 | 泊位编号、靠泊能力、当前占用 |
 | 水位监测 | `water_gauge` | 水位记录 | 监测站点、当前水位、警戒水位 |
 | 气象预警 | `weather_alert` | 预警通知 | 预警类型、影响航段、预警等级 |
@@ -76,4 +78,21 @@ npm run dev
   `frontend/src/domain/<模块>.ts`，负责各模块的业务逻辑。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 停用船舶的补给处置
+
+船舶撤回登记后按“停用”处理，补给站仍可能压着两种油：尚未装车出库的
+预约（`fuel_reservation`）和已到岸待签的油车（`fuel_outbound`）。
+
+- `GET /api/fuel/pending`：按船汇总未出库油品、到岸待签油车和待交接保留单；
+- `POST /api/fuel/reservation/{保留单号}/review`：预约复核，原船停用时改配给
+  同港合格船，并校验接油船交付时段冲突；
+- `POST /api/fuel/reservation/{保留单号}/handover`：交接补给保留单；
+- `POST /api/fuel/outbound/{出库单号}/handover`：到岸交接，核对签收材料、
+  到岸数量、运输批次和实际取用船；材料不齐时保留原单号重试；
+- `GET /api/fuel/outbound/{出库单号}/trace`：按出库单追油品、出库量和批次；
+- `GET /api/fuel/vessel/{船舶id}/eligibility`：核验船舶还能不能取用补给。
+
+约束：停用期间不能为该船确认新的补给；一个出库号码只能核给一条船；
+登记加油必须关联已复核的保留单，且实际取用船要与保留单登记对象一致。
 
